@@ -17,34 +17,73 @@ const regionName=iso=>regionNames?.of(iso)||iso;
 const flag=iso=>String.fromCodePoint(...Array.from(iso,c=>127397+c.charCodeAt(0)));
 const countries=dialRegions.map(([iso,dial])=>({iso,dial:'+'+dial,name:regionName(iso)})).sort((a,b)=>a.name.localeCompare(b.name,'en'));
 const destinationRegions=[...countries,...'AQ BV GS HM TF UM'.split(' ').map(iso=>({iso,name:regionName(iso)}))].sort((a,b)=>a.name.localeCompare(b.name,'en'));
+const searchStyle=document.createElement('style');
+searchStyle.textContent='.pre-country-search{position:relative;min-width:0}.pre-country-search input{width:100%;box-sizing:border-box}.pre-country-results{position:absolute;top:100%;left:0;right:0;z-index:60;background:#fff;border:1px solid #c4cec5;box-shadow:0 8px 24px #092b3026;max-height:230px;overflow:auto;margin:3px 0 0;padding:4px;list-style:none}.pre-country-results[hidden]{display:none!important}.pre-country-results li{padding:10px 9px;cursor:pointer;color:#092b30;font-size:13px;line-height:1.4;overflow-wrap:anywhere}.pre-country-results li[aria-selected=true],.pre-country-results li:hover{background:#eaf1ec}.pre-country-results .pre-empty{cursor:default;color:#657571}.pre-country-search:focus-within{z-index:61}';
+document.head.append(searchStyle);
+const normalizeCountry=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
+const aliases={US:'usa united states of america',GB:'uk great britain england',AE:'uae emirates',IN:'bharat',CZ:'czech republic',TR:'turkey',CI:'ivory coast',KR:'south korea',KP:'north korea',TZ:'tanzania',VN:'vietnam',CD:'drc congo kinshasa',CG:'congo brazzaville'};
+const makeCountrySearch=(input,items,withDial,onChange)=>{
+  const wrap=document.createElement('div');wrap.className='pre-country-search';
+  const list=document.createElement('ul');list.id=input.id+'-suggestions';list.className='pre-country-results';list.hidden=true;list.setAttribute('role','listbox');
+  input.type='text';input.autocomplete='off';input.spellcheck=false;input.setAttribute('role','combobox');input.setAttribute('aria-autocomplete','list');input.setAttribute('aria-controls',list.id);input.setAttribute('aria-expanded','false');
+  input.replaceWith(wrap);wrap.append(input,list);
+  let selected=null,results=[],active=-1;
+  const label=c=>flag(c.iso)+' '+(withDial?c.dial+' — ':'')+c.name;
+  const close=()=>{list.hidden=true;input.setAttribute('aria-expanded','false');input.removeAttribute('aria-activedescendant');active=-1;};
+  const highlight=i=>{active=i;Array.from(list.children).forEach((el,k)=>el.setAttribute('aria-selected',String(k===i)));if(i>=0&&list.children[i]){input.setAttribute('aria-activedescendant',list.children[i].id);list.children[i].scrollIntoView({block:'nearest'});}else input.removeAttribute('aria-activedescendant');};
+  const choose=c=>{selected=c;input.value=label(c);close();onChange();};
+  const render=()=>{
+    const q=normalizeCountry(input.value);
+    if(!q||selected){close();return;}
+    const digits=q.replace(/^\+/,'');
+    const numeric=withDial&&/^\+?\d+$/.test(q);
+    const matches=items.map(c=>{const name=normalizeCountry(c.name),alias=aliases[c.iso]||'',iso=c.iso.toLowerCase(),dial=c.dial||'';let rank=99;
+      if(numeric){if(dial.slice(1)===digits)rank=0;else if(dial.slice(1).startsWith(digits))rank=1;}
+      else if(name===q||iso===q)rank=0;else if(name.startsWith(q)||alias.split(' ').some(a=>a.startsWith(q)))rank=1;else if(normalizeCountry(label(c)+' '+alias+' '+iso).includes(q))rank=2;
+      return {c,rank};}).filter(x=>x.rank<99).sort((a,b)=>a.rank-b.rank);
+    results=matches.map(x=>x.c);list.replaceChildren();active=-1;input.removeAttribute('aria-activedescendant');
+    if(!results.length){const li=document.createElement('li');li.className='pre-empty';li.setAttribute('role','presentation');li.textContent='No matching country';list.append(li);}
+    results.forEach((c,i)=>{const li=document.createElement('li');li.id=list.id+'-'+i;li.setAttribute('role','option');li.setAttribute('aria-selected','false');li.textContent=label(c);li.addEventListener('mousedown',e=>e.preventDefault());li.addEventListener('click',()=>choose(c));list.append(li);});
+    list.hidden=false;input.setAttribute('aria-expanded','true');
+  };
+  input.addEventListener('input',()=>{selected=null;onChange();render();});
+  input.addEventListener('focus',render);
+  input.addEventListener('blur',()=>setTimeout(()=>{if(document.activeElement!==input)close();},150));
+  input.addEventListener('keydown',e=>{
+    if(e.key==='Escape'&&!list.hidden){e.preventDefault();e.stopPropagation();close();return;}
+    if(e.key==='ArrowDown'||e.key==='ArrowUp'){if(list.hidden)render();if(results.length&&!list.hidden){e.preventDefault();highlight(e.key==='ArrowDown'?Math.min(active+1,results.length-1):active<0?results.length-1:Math.max(active-1,0));}return;}
+    if(e.key==='Enter'&&!list.hidden){e.preventDefault();if(active>=0&&results[active])choose(results[active]);}
+  });
+  return {get:()=>selected&&input.value===label(selected)?selected:null,reset:()=>{selected=null;input.value='';close();}};
+};
 const setupInternationalFields=(form,grid)=>{
-  const old=form.querySelector('[name="country"]');
-  if(old&&old.tagName!=='SELECT'){
-    const select=document.createElement('select');select.id=old.id;select.name='country';select.required=old.required;select.autocomplete='country-name';
-    select.add(new Option('Select destination country',''));
-    destinationRegions.forEach(c=>select.add(new Option(flag(c.iso)+' '+c.name,c.name)));
-    old.replaceWith(select);
-  }
   if(!grid||form.querySelector('[name="phone"]'))return ()=>{};
   const uid='phone-enquiry-'+enquiryForms.indexOf(form);
   const makeField=(labelText,control)=>{const field=document.createElement('div');field.className='field';field.style.minWidth='0';const label=document.createElement('label');label.htmlFor=control.id;label.textContent=labelText;field.append(label,control);return field;};
-  const code=document.createElement('select');code.id=uid+'-code';code.name='phone_country';code.autocomplete='tel-country-code';code.add(new Option('Select calling code',''));
-  countries.forEach(c=>{const o=new Option(flag(c.iso)+' '+c.dial+' — '+c.name,c.iso);o.dataset.dial=c.dial;code.add(o);});
-  const number=document.createElement('input');number.id=uid+'-number';number.name='phone_national';number.type='tel';number.inputMode='tel';number.autocomplete='tel-national';number.placeholder='Number without country code';number.maxLength=24;
+  const old=form.querySelector('[name="country"]');
+  const countryField=old?.closest('.field');
+  const countryValue=document.createElement('input');countryValue.type='hidden';countryValue.name='country';form.append(countryValue);
+  const destination=document.createElement('input');destination.id=old?.id||uid+'-destination';destination.required=true;destination.placeholder='Type country name';if(old)old.replaceWith(destination);else grid.append(makeField('Destination country *',destination));
+  const code=document.createElement('input');code.id=uid+'-code';code.placeholder='Type country or +code';
+  const number=document.createElement('input');number.id=uid+'-number';number.type='tel';number.inputMode='tel';number.autocomplete='tel-national';number.placeholder='Number without country code';number.maxLength=24;
   const hidden=document.createElement('input');hidden.type='hidden';hidden.name='phone';form.append(hidden);
   const codeField=makeField('Country calling code',code),numberField=makeField('Mobile / WhatsApp number',number);
-  const countryField=form.querySelector('[name="country"]')?.closest('.field');
   if(countryField)countryField.before(codeField,numberField);else grid.append(codeField,numberField);
+  const codeSearch=makeCountrySearch(code,countries,true,()=>sync());
+  const destinationSearch=makeCountrySearch(destination,destinationRegions,false,()=>sync());
   const sync=()=>{
-    const raw=number.value.trim(),digits=raw.replace(/[\s().-]/g,''),dial=code.selectedOptions[0]?.dataset.dial||'';
+    const raw=number.value.trim(),digits=raw.replace(/[\s().-]/g,''),dial=codeSearch.get()?.dial||'';
     const validNumber=/^\d{4,15}$/.test(digits)&&dial.length-1+digits.length<=15;
-    code.setCustomValidity(raw&&!dial?'Select the calling code for your mobile number.':'');
+    code.setCustomValidity((raw||code.value.trim())&&!dial?'Select a country calling code from the suggestions.':'');
     number.setCustomValidity(raw&&!validNumber?'Enter your national number without the country code (digits, spaces or hyphens only).':!raw&&dial?'Enter your mobile number or clear the calling code.':'');
+    const dest=destinationSearch.get();destination.setCustomValidity(!dest?'Select a destination country from the suggestions.':'');
+    countryValue.value=dest?.name||'';
     hidden.value=raw&&dial&&validNumber?dial+digits:'';
   };
-  code.addEventListener('change',sync);number.addEventListener('input',sync);number.addEventListener('change',sync);
-  form.addEventListener('reset',()=>setTimeout(sync,0));window.addEventListener('pageshow',sync);
-  form.addEventListener('formdata',e=>{sync();e.formData.set('phone',hidden.value);e.formData.delete('phone_country');e.formData.delete('phone_national');});
+  number.addEventListener('input',sync);number.addEventListener('change',sync);
+  code.addEventListener('change',sync);destination.addEventListener('change',sync);
+  form.addEventListener('reset',()=>setTimeout(()=>{codeSearch.reset();destinationSearch.reset();sync();},0));window.addEventListener('pageshow',sync);
+  form.addEventListener('formdata',e=>{sync();e.formData.set('phone',hidden.value);e.formData.set('country',countryValue.value);});
   sync();return sync;
 };
 
