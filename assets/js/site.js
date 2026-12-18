@@ -29,7 +29,7 @@ if(grid&&!$('[name="phone"]',form)){const field=document.createElement('div');fi
 const trap=document.createElement('div');trap.hidden=true;trap.setAttribute('aria-hidden','true');const honeypot=document.createElement('input');honeypot.name='website_confirm';honeypot.tabIndex=-1;honeypot.autocomplete='off';trap.append(honeypot);form.append(trap);
 const submit=document.createElement('button');submit.type='submit';submit.className='btn btn-dark';submit.style.background='#d8b573';submit.style.color='#092b30';submit.textContent='Submit Enquiry →';if(actions)actions.prepend(submit);else form.append(submit);
 const challenge=document.createElement('div');challenge.style.margin='12px 0';challenge.style.maxWidth='100%';
-submit.parentNode.insertBefore(challenge,submit);
+challenge.style.minHeight='65px';if(actions)actions.before(challenge);else form.insertBefore(challenge,submit);
 const tokenField=document.createElement('input');tokenField.type='hidden';tokenField.name='cf-turnstile-response';form.append(tokenField);
 let widgetId=null;
 const clearChallenge=()=>{tokenField.value='';};
@@ -38,7 +38,7 @@ turnstileReady.then(ts=>{
   if('IntersectionObserver' in window){const observer=new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting)){observer.disconnect();render();}});observer.observe(challenge);challenge.style.minHeight='65px';}else render();
 }).catch(()=>{if(note)note.textContent='Security check could not load. Please reload or contact us by WhatsApp or email.';});
 window.addEventListener('pageshow',e=>{if(e.persisted&&widgetId!==null){clearChallenge();window.turnstile?.reset(widgetId);}});
-const privacy=$('.form-note',form);if(privacy)privacy.textContent='By submitting, you agree that Prime Reach Exporters may store your enquiry details and contact you regarding your requirements. You will receive a confirmation after submission. WhatsApp and email remain optional contact methods.';
+const privacy=$('.form-note',form);if(privacy){privacy.textContent='By submitting, you agree that Prime Reach Exporters may store your enquiry details and contact you regarding your requirements. See our ';const link=document.createElement('a');link.href='privacy.html';link.textContent='Privacy Policy';privacy.append(link,'. WhatsApp and email remain optional contact methods.');}
 form.addEventListener('submit',e=>{if(!valid()){e.preventDefault();return}if(submit.disabled){e.preventDefault();return}if(!tokenField.value){e.preventDefault();if(note)note.textContent='Please complete the security check before submitting.';return}submit.disabled=true;submit.textContent='Submitting…';if(note)note.textContent='Submitting your enquiry. Please wait for the confirmation page.';window.dataLayer=window.dataLayer||[];window.dataLayer.push({event:'enquiry_submit_attempt',form_location:form.closest('.quote-drawer')?'quote_drawer':'contact_page'});});
 window.addEventListener('pageshow',()=>{submit.disabled=false;submit.textContent='Submit Enquiry →';if(note)note.textContent='';});
 
