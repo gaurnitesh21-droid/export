@@ -10,7 +10,44 @@ const closeDrawer=()=>{backdrop?.classList.remove('open');drawer?.classList.remo
 $$('[data-quote]').forEach(el=>el.addEventListener('click',e=>{e.preventDefault();openDrawer(el.dataset.quote||'')}));$('.close-btn',drawer)?.addEventListener('click',closeDrawer);backdrop?.addEventListener('click',closeDrawer);
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeDrawer();setMobile(false)}if(e.key==='Tab'&&drawer?.classList.contains('open')){const nodes=$$('button:not([disabled]),a[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled])',drawer);if(nodes.length){const first=nodes[0],last=nodes[nodes.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}}}});
 const createMessage=form=>{const d=new FormData(form),v=k=>(d.get(k)||'').toString().trim();return ['Hello Prime Reach Exporters,','I would like to discuss joint venture manufacturing and request an export quotation.','',`Name: ${v('name')||'Not specified'}`,`Company: ${v('company')||'Not specified'}`,`Email: ${v('email')||'Not specified'}`,`Phone / WhatsApp: ${v('phone')||'Not specified'}`,`Country: ${v('country')||'Not specified'}`,`Product: ${v('product')||'Not specified'}`,`Quantity: ${v('quantity')||'To discuss'}`,`Destination port: ${v('port')||'To discuss'}`,`Requirements: ${v('message')||'Please share your details.'}`,'','Please advise available specifications, commercial terms and quotation.'].join('\n')};
-const enquiryForms=$$('form.enquiry-form');
+const enquiryForms=$('form.enquiry-form');
+const dialRegions='AD:376 AE:971 AF:93 AG:1 AI:1 AL:355 AM:374 AO:244 AR:54 AS:1 AT:43 AU:61 AW:297 AX:358 AZ:994 BA:387 BB:1 BD:880 BE:32 BF:226 BG:359 BH:973 BI:257 BJ:229 BL:590 BM:1 BN:673 BO:591 BQ:599 BR:55 BS:1 BT:975 BW:267 BY:375 BZ:501 CA:1 CC:61 CD:243 CF:236 CG:242 CH:41 CI:225 CK:682 CL:56 CM:237 CN:86 CO:57 CR:506 CU:53 CV:238 CW:599 CX:61 CY:357 CZ:420 DE:49 DJ:253 DK:45 DM:1 DO:1 DZ:213 EC:593 EE:372 EG:20 EH:212 ER:291 ES:34 ET:251 FI:358 FJ:679 FK:500 FM:691 FO:298 FR:33 GA:241 GB:44 GD:1 GE:995 GF:594 GG:44 GH:233 GI:350 GL:299 GM:220 GN:224 GP:590 GQ:240 GR:30 GT:502 GU:1 GW:245 GY:592 HK:852 HN:504 HR:385 HT:509 HU:36 ID:62 IE:353 IL:972 IM:44 IN:91 IO:246 IQ:964 IR:98 IS:354 IT:39 JE:44 JM:1 JO:962 JP:81 KE:254 KG:996 KH:855 KI:686 KM:269 KN:1 KP:850 KR:82 KW:965 KY:1 KZ:7 LA:856 LB:961 LC:1 LI:423 LK:94 LR:231 LS:266 LT:370 LU:352 LV:371 LY:218 MA:212 MC:377 MD:373 ME:382 MF:590 MG:261 MH:692 MK:389 ML:223 MM:95 MN:976 MO:853 MP:1 MQ:596 MR:222 MS:1 MT:356 MU:230 MV:960 MW:265 MX:52 MY:60 MZ:258 NA:264 NC:687 NE:227 NF:672 NG:234 NI:505 NL:31 NO:47 NP:977 NR:674 NU:683 NZ:64 OM:968 PA:507 PE:51 PF:689 PG:675 PH:63 PK:92 PL:48 PM:508 PN:64 PR:1 PS:970 PT:351 PW:680 PY:595 QA:974 RE:262 RO:40 RS:381 RU:7 RW:250 SA:966 SB:677 SC:248 SD:249 SE:46 SG:65 SH:290 SI:386 SJ:47 SK:421 SL:232 SM:378 SN:221 SO:252 SR:597 SS:211 ST:239 SV:503 SX:1 SY:963 SZ:268 TC:1 TD:235 TG:228 TH:66 TJ:992 TK:690 TL:670 TM:993 TN:216 TO:676 TR:90 TT:1 TV:688 TW:886 TZ:255 UA:380 UG:256 US:1 UY:598 UZ:998 VA:39 VC:1 VE:58 VG:1 VI:1 VN:84 VU:678 WF:681 WS:685 XK:383 YE:967 YT:262 ZA:27 ZM:260 ZW:263'.split(' ').map(item=>item.split(':'));
+const regionNames=typeof Intl.DisplayNames==='function'?new Intl.DisplayNames(['en'],{type:'region'}):null;
+const regionName=iso=>regionNames?.of(iso)||iso;
+const flag=iso=>String.fromCodePoint(...Array.from(iso,c=>127397+c.charCodeAt(0)));
+const countries=dialRegions.map(([iso,dial])=>({iso,dial:'+'+dial,name:regionName(iso)})).sort((a,b)=>a.name.localeCompare(b.name,'en'));
+const destinationRegions=[...countries,...'AQ BV GS HM TF UM'.split(' ').map(iso=>({iso,name:regionName(iso)}))].sort((a,b)=>a.name.localeCompare(b.name,'en'));
+const setupInternationalFields=(form,grid)=>{
+  const old=form.querySelector('[name="country"]');
+  if(old&&old.tagName!=='SELECT'){
+    const select=document.createElement('select');select.id=old.id;select.name='country';select.required=old.required;select.autocomplete='country-name';
+    select.add(new Option('Select destination country',''));
+    destinationRegions.forEach(c=>select.add(new Option(flag(c.iso)+' '+c.name,c.name)));
+    old.replaceWith(select);
+  }
+  if(!grid||form.querySelector('[name="phone"]'))return ()=>{};
+  const uid='phone-enquiry-'+enquiryForms.indexOf(form);
+  const makeField=(labelText,control)=>{const field=document.createElement('div');field.className='field';field.style.minWidth='0';const label=document.createElement('label');label.htmlFor=control.id;label.textContent=labelText;field.append(label,control);return field;};
+  const code=document.createElement('select');code.id=uid+'-code';code.name='phone_country';code.autocomplete='tel-country-code';code.add(new Option('Select calling code',''));
+  countries.forEach(c=>{const o=new Option(flag(c.iso)+' '+c.dial+' — '+c.name,c.iso);o.dataset.dial=c.dial;code.add(o);});
+  const number=document.createElement('input');number.id=uid+'-number';number.name='phone_national';number.type='tel';number.inputMode='tel';number.autocomplete='tel-national';number.placeholder='Number without country code';number.maxLength=24;
+  const hidden=document.createElement('input');hidden.type='hidden';hidden.name='phone';form.append(hidden);
+  const codeField=makeField('Country calling code',code),numberField=makeField('Mobile / WhatsApp number',number);
+  const countryField=form.querySelector('[name="country"]')?.closest('.field');
+  if(countryField)countryField.before(codeField,numberField);else grid.append(codeField,numberField);
+  const sync=()=>{
+    const raw=number.value.trim(),digits=raw.replace(/[\s().-]/g,''),dial=code.selectedOptions[0]?.dataset.dial||'';
+    const validNumber=/^\d{4,15}$/.test(digits)&&dial.length-1+digits.length<=15;
+    code.setCustomValidity(raw&&!dial?'Select the calling code for your mobile number.':'');
+    number.setCustomValidity(raw&&!validNumber?'Enter your national number without the country code (digits, spaces or hyphens only).':!raw&&dial?'Enter your mobile number or clear the calling code.':'');
+    hidden.value=raw&&dial&&validNumber?dial+digits:'';
+  };
+  code.addEventListener('change',sync);number.addEventListener('input',sync);number.addEventListener('change',sync);
+  form.addEventListener('reset',()=>setTimeout(sync,0));window.addEventListener('pageshow',sync);
+  form.addEventListener('formdata',e=>{sync();e.formData.set('phone',hidden.value);e.formData.delete('phone_country');e.formData.delete('phone_national');});
+  sync();return sync;
+};
+
 const turnstileReady=enquiryForms.length?new Promise((resolve,reject)=>{
   const ready=()=>{if(window.turnstile&&typeof window.turnstile.render==='function'){clearTimeout(timer);resolve(window.turnstile)}else{clearTimeout(timer);reject(new Error('Turnstile API unavailable'))}};
   const timer=setTimeout(()=>reject(new Error('Turnstile loading timed out')),15000);
@@ -22,12 +59,12 @@ const turnstileReady=enquiryForms.length?new Promise((resolve,reject)=>{
   script.onerror=()=>{clearTimeout(timer);reject(new Error('Turnstile script blocked or unavailable'))};
   document.head.append(script);
 }):Promise.resolve(null);
-enquiryForms.forEach(form=>{const note=$('.form-feedback',form),valid=()=>form.reportValidity();
+enquiryForms.forEach(form=>{const note=$('.form-feedback',form),valid=()=>{syncPhone();return form.reportValidity()};
 const endpoint='https://script.google.com/macros/s/AKfycbwfIBXwVs5FUfMhipVooH9-yfcNxEiwKdDGYs2IwAB9XcG3ud2RxeIc7998mFo4rYfrhw/exec';
 form.method='post';form.action=endpoint;
 const grid=$('.field-grid',form),actions=$('.form-actions',form),product=$('[name="product"]',form);
 if(product&&!Array.from(product.options).some(o=>o.value==='Flour Mill Machinery')){const opt=new Option('Flour Mill Machinery','Flour Mill Machinery');product.add(opt,product.options[1]||null)}
-if(grid&&!$('[name="phone"]',form)){const field=document.createElement('div');field.className='field';const id='phone-enquiry-'+Array.from(document.querySelectorAll('form.enquiry-form')).indexOf(form);const label=document.createElement('label');label.htmlFor=id;label.textContent='Phone / WhatsApp (with country code)';const input=document.createElement('input');input.id=id;input.name='phone';input.type='tel';input.autocomplete='tel';input.placeholder='+91 98765 43210';input.maxLength=40;field.append(label,input);const country=$('[name="country"]',form)?.closest('.field');if(country)country.before(field);else grid.append(field)}
+const syncPhone=setupInternationalFields(form,grid);
 const trap=document.createElement('div');trap.hidden=true;trap.setAttribute('aria-hidden','true');const honeypot=document.createElement('input');honeypot.name='website_confirm';honeypot.tabIndex=-1;honeypot.autocomplete='off';trap.append(honeypot);form.append(trap);
 const submit=document.createElement('button');submit.type='submit';submit.className='btn btn-dark';submit.style.background='#d8b573';submit.style.color='#092b30';submit.textContent='Submit Enquiry →';if(actions)actions.prepend(submit);else form.append(submit);
 const challenge=document.createElement('div');challenge.style.margin='12px 0';challenge.style.maxWidth='100%';
