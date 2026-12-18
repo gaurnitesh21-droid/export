@@ -96,7 +96,7 @@ const loadTurnstile=()=>{
     const callback='preTurnstileReady'+(++turnstileLoadId),script=document.createElement('script');
     let settled=false;
     const finish=(error)=>{if(settled)return;settled=true;clearTimeout(timer);delete window[callback];script.onerror=null;if(error){script.remove();reject(error)}else resolve(window.turnstile)};
-    const timer=setTimeout(()=>finish(new Error('Turnstile loading timed out')),15000);
+    const timer=setTimeout(()=>finish(new Error('Turnstile loading timed out')),30000);
     window[callback]=()=>finish(window.turnstile&&typeof window.turnstile.render==='function'?null:new Error('Turnstile API unavailable'));
     script.src='https://challenges.cloudflare.com/turnstile/v0/api.js?onload='+callback+'&render=explicit';script.async=true;
     script.onerror=()=>finish(new Error('Turnstile script blocked or unavailable'));document.head.append(script);
@@ -114,40 +114,32 @@ const submit=document.createElement('button');submit.type='submit';submit.classN
 const security=document.createElement('div');security.style.cssText='margin:16px 0;padding:12px;border:1px solid #dce5df;border-radius:8px;min-width:0';
 const status=document.createElement('p');status.style.cssText='font-size:13px;margin:0 0 8px;line-height:1.5';status.setAttribute('role','status');status.setAttribute('aria-live','polite');status.textContent='Security check will start when you begin filling in your enquiry.';
 const challenge=document.createElement('div');challenge.style.cssText='max-width:100%;margin:8px 0';challenge.hidden=true;
-const retry=document.createElement('button');retry.type='button';retry.className='btn btn-outline';retry.textContent='Retry verification';retry.hidden=true;retry.style.cssText='font-size:13px;margin:4px 0';
 const fallback=document.createElement('div');fallback.hidden=true;fallback.style.cssText='font-size:13px;line-height:1.6;margin-top:10px';
 const fallbackText=document.createElement('p');fallbackText.textContent='Having trouble? Send your enquiry directly instead. Your form details will be included in the message.';fallbackText.style.margin='0 0 6px';
 const wa=document.createElement('a');wa.href='https://wa.me/919694681337';wa.target='_blank';wa.rel='noopener noreferrer';wa.textContent='WhatsApp us';wa.style.cssText='text-decoration:underline;margin-right:16px';
 const mail=document.createElement('a');mail.href='mailto:sales@primereachexporters.in';mail.textContent='Email us';mail.style.textDecoration='underline';
 wa.addEventListener('click',()=>{syncPhone();wa.href='https://wa.me/919694681337?text='+encodeURIComponent(createMessage(form))});
 mail.addEventListener('click',()=>{syncPhone();mail.href='mailto:sales@primereachexporters.in?subject='+encodeURIComponent('Export Enquiry | Prime Reach Exporters')+'&body='+encodeURIComponent(createMessage(form))});
-fallback.append(fallbackText,wa,mail);security.append(status,challenge,retry,fallback);if(actions)actions.before(security);else form.insertBefore(security,submit);
+fallback.append(fallbackText,wa,mail);security.append(status,challenge,fallback);if(actions)actions.before(security);else form.insertBefore(security,submit);
 const tokenField=document.createElement('input');tokenField.type='hidden';tokenField.name='cf-turnstile-response';form.append(tokenField);
 const drawerForm=form.closest('.quote-drawer'),visible=()=>!drawerForm||drawerForm.classList.contains('open');
-let widgetId=null,api=null,phase='idle',generation=0,attempts=0,retryTimer=null,watchdog=null;
-const MAX_RETRIES=2;
-const clearTimers=()=>{clearTimeout(retryTimer);clearTimeout(watchdog);retryTimer=null;watchdog=null};
+let widgetId=null,api=null,phase='idle',generation=0,watchdog=null;
+const clearTimers=()=>{clearTimeout(watchdog);watchdog=null};
 const discard=()=>{generation++;clearTimers();tokenField.value='';if(widgetId!==null){try{api?.remove(widgetId)}catch(err){console.warn('Turnstile cleanup',err)}widgetId=null}challenge.replaceChildren();challenge.hidden=true};
-const fail=(message,gen,automatic=true)=>{
-  if(gen!==generation)return;
-  discard();fallback.hidden=false;retry.hidden=false;
-  if(automatic&&attempts<MAX_RETRIES&&visible()){
-    const delay=attempts===0?3000:8000;attempts++;phase='waiting';status.textContent=message+' Retrying automatically ('+attempts+'/'+MAX_RETRIES+')…';
-    retryTimer=setTimeout(()=>{retryTimer=null;if(visible())start();else{phase='failed';status.textContent='Security check paused. Select Retry verification to continue.'}},delay);
-  }else{phase='failed';status.textContent=message+' Select Retry verification or contact us directly.'}
-};
+const fail=(message,gen)=>{if(gen!==generation)return;clearTimers();tokenField.value='';phase='failed';fallback.hidden=false;status.textContent=message+' You can contact us directly below.'};
 const start=async()=>{
-  if(!visible()||phase==='loading'||phase==='verifying'||phase==='verified')return;
-  discard();const gen=generation;phase='loading';retry.hidden=true;status.textContent='Loading security check…';
+  if(!visible()||phase!=='idle')return;
+  discard();const gen=generation;phase='loading';status.textContent='Loading security check…';
   try{
     api=await loadTurnstile();if(gen!==generation)return;if(!visible()){phase='idle';status.textContent='Security check will start when you continue your enquiry.';return}
     phase='verifying';challenge.hidden=false;status.textContent='Verifying your browser. Please complete the challenge if prompted.';
-    watchdog=setTimeout(()=>fail('Security check is taking too long.',gen),45000);
-    const id=api.render(challenge,{sitekey:'0x4AAAAAAG1nduUx4XOteVEB',action:'website_enquiry',size:'flexible',theme:'light',appearance:'always','response-field':false,retry:'never','refresh-expired':'manual','refresh-timeout':'manual',
-      callback:token=>{if(gen!==generation)return;clearTimers();tokenField.value=token;phase='verified';attempts=0;status.textContent='Security check complete. You can submit your enquiry.';retry.hidden=true;fallback.hidden=true;if(note)note.textContent=''},
-      'expired-callback':()=>fail('Security check expired.',gen),
+    // Do not destroy an active challenge on a slow connection. Allow late success.
+    watchdog=setTimeout(()=>{if(gen===generation&&phase==='verifying'){fallback.hidden=false;status.textContent='Security check is taking longer than expected. You may continue waiting or contact us directly.'}},45000);
+    const id=api.render(challenge,{sitekey:'0x4AAAAAAG1nduUx4XOteVEB',action:'website_enquiry',size:'flexible',theme:'light',appearance:'always','response-field':false,retry:'never','refresh-expired':'auto','refresh-timeout':'manual',
+      callback:token=>{if(gen!==generation)return;clearTimers();tokenField.value=token;phase='verified';status.textContent='Security check complete. You can submit your enquiry.';fallback.hidden=true;if(note)note.textContent=''},
+      'expired-callback':()=>{if(gen!==generation)return;tokenField.value='';phase='verifying';status.textContent='Security check expired. Refreshing verification…';},
       'timeout-callback':()=>fail('Security check timed out.',gen),
-      'error-callback':code=>{fail('Security check unavailable (code '+String(code)+').',gen);return true}
+      'error-callback':code=>{console.warn('Turnstile challenge error',code);fail('Security check unavailable (code '+String(code)+').',gen);return true}
     });
     if(gen===generation)widgetId=id;else try{api.remove(id)}catch{}
   }catch(err){if(gen===generation){console.warn('Turnstile verification',err);fail('Security check could not load.',gen)}}
@@ -155,10 +147,9 @@ const start=async()=>{
 const begin=()=>{if(phase==='idle')start()};
 form.addEventListener('focusin',e=>{if(e.target.matches('input:not([type=hidden]),select,textarea')&&!trap.contains(e.target))begin()});
 form.addEventListener('input',e=>{if(!trap.contains(e.target))begin()});form.addEventListener('change',begin);
-retry.addEventListener('click',()=>{discard();attempts=0;phase='idle';start()});
-if(drawerForm){new MutationObserver(()=>{if(!visible()&&phase!=='idle'){discard();attempts=0;phase='idle';retry.hidden=true;fallback.hidden=true;status.textContent='Security check will start when you continue your enquiry.'}}).observe(drawerForm,{attributes:true,attributeFilter:['class']})}
-window.addEventListener('pageshow',e=>{if(e.persisted&&phase!=='idle'){discard();attempts=0;phase='idle';retry.hidden=true;status.textContent='Security check will restart when you continue your enquiry.'}});
-form.addEventListener('reset',()=>{discard();attempts=0;phase='idle';retry.hidden=true;fallback.hidden=true;status.textContent='Security check will start when you begin filling in your enquiry.'});
+if(drawerForm){new MutationObserver(()=>{if(!visible()&&phase!=='idle'){discard();phase='idle';fallback.hidden=true;status.textContent='Security check will start when you continue your enquiry.'}}).observe(drawerForm,{attributes:true,attributeFilter:['class']})}
+window.addEventListener('pageshow',e=>{if(e.persisted&&phase!=='idle'){discard();phase='idle';status.textContent='Security check will restart when you continue your enquiry.'}});
+form.addEventListener('reset',()=>{discard();phase='idle';fallback.hidden=true;status.textContent='Security check will start when you begin filling in your enquiry.'});
 const privacy=$('.form-note',form);if(privacy){privacy.textContent='By submitting, you agree that Prime Reach Exporters may store your enquiry details and contact you regarding your requirements. See our ';const link=document.createElement('a');link.href='privacy.html';link.textContent='Privacy Policy';privacy.append(link,'. WhatsApp and email remain optional contact methods.');}
 form.addEventListener('submit',e=>{if(!valid()){e.preventDefault();return}if(submit.disabled){e.preventDefault();return}if(!tokenField.value){e.preventDefault();begin();if(note)note.textContent='Please complete the security check before submitting, or use the contact alternatives.';security.scrollIntoView({block:'nearest',behavior:reduce?'instant':'smooth'});return}submit.disabled=true;submit.textContent='Submitting…';if(note)note.textContent='Submitting your enquiry. Please wait for the confirmation page.';window.dataLayer=window.dataLayer||[];window.dataLayer.push({event:'enquiry_submit_attempt',form_location:form.closest('.quote-drawer')?'quote_drawer':'contact_page'});});
 window.addEventListener('pageshow',()=>{submit.disabled=false;submit.textContent='Submit Enquiry →';if(note)note.textContent='';});
