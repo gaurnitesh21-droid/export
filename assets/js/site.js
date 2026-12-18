@@ -87,17 +87,22 @@ const setupInternationalFields=(form,grid)=>{
   sync();return sync;
 };
 
-const turnstileReady=enquiryForms.length?new Promise((resolve,reject)=>{
-  const ready=()=>{if(window.turnstile&&typeof window.turnstile.render==='function'){clearTimeout(timer);resolve(window.turnstile)}else{clearTimeout(timer);reject(new Error('Turnstile API unavailable'))}};
-  const timer=setTimeout(()=>reject(new Error('Turnstile loading timed out')),15000);
-  if(window.turnstile&&typeof window.turnstile.render==='function'){ready();return}
-  window.preTurnstileReady=ready;
-  const script=document.createElement('script');
-  script.src='https://challenges.cloudflare.com/turnstile/v0/api.js?onload=preTurnstileReady&render=explicit';
-  script.async=true;
-  script.onerror=()=>{clearTimeout(timer);reject(new Error('Turnstile script blocked or unavailable'))};
-  document.head.append(script);
-}):Promise.resolve(null);
+// Load the challenge only after a visitor interacts with an enquiry form.
+let turnstileLoad=null,turnstileLoadId=0;
+const loadTurnstile=()=>{
+  if(window.turnstile&&typeof window.turnstile.render==='function')return Promise.resolve(window.turnstile);
+  if(turnstileLoad)return turnstileLoad;
+  turnstileLoad=new Promise((resolve,reject)=>{
+    const callback='preTurnstileReady'+(++turnstileLoadId),script=document.createElement('script');
+    let settled=false;
+    const finish=(error)=>{if(settled)return;settled=true;clearTimeout(timer);delete window[callback];script.onerror=null;if(error){script.remove();reject(error)}else resolve(window.turnstile)};
+    const timer=setTimeout(()=>finish(new Error('Turnstile loading timed out')),15000);
+    window[callback]=()=>finish(window.turnstile&&typeof window.turnstile.render==='function'?null:new Error('Turnstile API unavailable'));
+    script.src='https://challenges.cloudflare.com/turnstile/v0/api.js?onload='+callback+'&render=explicit';script.async=true;
+    script.onerror=()=>finish(new Error('Turnstile script blocked or unavailable'));document.head.append(script);
+  }).catch(err=>{turnstileLoad=null;throw err});
+  return turnstileLoad;
+};
 enquiryForms.forEach(form=>{const note=$('.form-feedback',form),valid=()=>{syncPhone();return form.reportValidity()};
 const endpoint='https://script.google.com/macros/s/AKfycbwfIBXwVs5FUfMhipVooH9-yfcNxEiwKdDGYs2IwAB9XcG3ud2RxeIc7998mFo4rYfrhw/exec';
 form.method='post';form.action=endpoint;
@@ -106,29 +111,56 @@ if(product&&!Array.from(product.options).some(o=>o.value==='Flour Mill Machinery
 const syncPhone=setupInternationalFields(form,grid);
 const trap=document.createElement('div');trap.hidden=true;trap.setAttribute('aria-hidden','true');const honeypot=document.createElement('input');honeypot.name='website_confirm';honeypot.tabIndex=-1;honeypot.autocomplete='off';trap.append(honeypot);form.append(trap);
 const submit=document.createElement('button');submit.type='submit';submit.className='btn btn-dark';submit.style.background='#d8b573';submit.style.color='#092b30';submit.textContent='Submit Enquiry →';if(actions)actions.prepend(submit);else form.append(submit);
-const challenge=document.createElement('div');challenge.style.margin='12px 0';challenge.style.maxWidth='100%';
-challenge.style.minHeight='65px';if(actions)actions.before(challenge);else form.insertBefore(challenge,submit);
+const security=document.createElement('div');security.style.cssText='margin:16px 0;padding:12px;border:1px solid #dce5df;border-radius:8px;min-width:0';
+const status=document.createElement('p');status.style.cssText='font-size:13px;margin:0 0 8px;line-height:1.5';status.setAttribute('role','status');status.setAttribute('aria-live','polite');status.textContent='Security check will start when you begin filling in your enquiry.';
+const challenge=document.createElement('div');challenge.style.cssText='max-width:100%;margin:8px 0';challenge.hidden=true;
+const retry=document.createElement('button');retry.type='button';retry.className='btn btn-outline';retry.textContent='Retry verification';retry.hidden=true;retry.style.cssText='font-size:13px;margin:4px 0';
+const fallback=document.createElement('div');fallback.hidden=true;fallback.style.cssText='font-size:13px;line-height:1.6;margin-top:10px';
+const fallbackText=document.createElement('p');fallbackText.textContent='Having trouble? Send your enquiry directly instead. Your form details will be included in the message.';fallbackText.style.margin='0 0 6px';
+const wa=document.createElement('a');wa.href='https://wa.me/919694681337';wa.target='_blank';wa.rel='noopener noreferrer';wa.textContent='WhatsApp us';wa.style.cssText='text-decoration:underline;margin-right:16px';
+const mail=document.createElement('a');mail.href='mailto:sales@primereachexporters.in';mail.textContent='Email us';mail.style.textDecoration='underline';
+wa.addEventListener('click',()=>{syncPhone();wa.href='https://wa.me/919694681337?text='+encodeURIComponent(createMessage(form))});
+mail.addEventListener('click',()=>{syncPhone();mail.href='mailto:sales@primereachexporters.in?subject='+encodeURIComponent('Export Enquiry | Prime Reach Exporters')+'&body='+encodeURIComponent(createMessage(form))});
+fallback.append(fallbackText,wa,mail);security.append(status,challenge,retry,fallback);if(actions)actions.before(security);else form.insertBefore(security,submit);
 const tokenField=document.createElement('input');tokenField.type='hidden';tokenField.name='cf-turnstile-response';form.append(tokenField);
-let widgetId=null;
-const status=document.createElement('p');status.style.fontSize='13px';status.setAttribute('role','status');status.textContent='Loading security check…';challenge.before(status);
-const clearChallenge=()=>{tokenField.value='';};
-const showError=message=>{clearChallenge();status.textContent=message;};
-const drawerForm=form.closest('.quote-drawer');
-turnstileReady.then(ts=>{
-  const render=()=>{
-    if(widgetId!==null)return;
-    if(drawerForm&&!drawerForm.classList.contains('open'))return;
-    try{
-      widgetId=ts.render(challenge,{sitekey:'0x4AAAAAAG1nduUx4XOteVEB',action:'website_enquiry',size:'normal',theme:'light',appearance:'always','response-field':false,callback:token=>{tokenField.value=token;status.textContent='Security check complete.';if(note)note.textContent='';},'expired-callback':()=>{clearChallenge();status.textContent='Security check expired. Refreshing…';if(widgetId!==null)ts.reset(widgetId);},'timeout-callback':()=>showError('Security check timed out. Please reload the page.'),'error-callback':code=>{showError('Security check unavailable (code '+String(code)+'). Please reload or use WhatsApp or email.');}});
-      if(!tokenField.value)status.textContent='Complete the security check below.';
-    }catch(err){showError('Security widget could not render. Please reload or use WhatsApp or email.');console.error('Turnstile render error',err);}
-  };
-  if(drawerForm){const observer=new MutationObserver(render);observer.observe(drawerForm,{attributes:true,attributeFilter:['class']});}
-  render();
-}).catch(err=>{showError('Security check could not load. Please allow Cloudflare challenges and reload, or use WhatsApp or email.');console.error(err);});
-window.addEventListener('pageshow',e=>{if(e.persisted&&widgetId!==null){clearChallenge();status.textContent='Refreshing security check…';window.turnstile?.reset(widgetId);}});
+const drawerForm=form.closest('.quote-drawer'),visible=()=>!drawerForm||drawerForm.classList.contains('open');
+let widgetId=null,api=null,phase='idle',generation=0,attempts=0,retryTimer=null,watchdog=null;
+const MAX_RETRIES=2;
+const clearTimers=()=>{clearTimeout(retryTimer);clearTimeout(watchdog);retryTimer=null;watchdog=null};
+const discard=()=>{generation++;clearTimers();tokenField.value='';if(widgetId!==null){try{api?.remove(widgetId)}catch(err){console.warn('Turnstile cleanup',err)}widgetId=null}challenge.replaceChildren();challenge.hidden=true};
+const fail=(message,gen,automatic=true)=>{
+  if(gen!==generation)return;
+  discard();fallback.hidden=false;retry.hidden=false;
+  if(automatic&&attempts<MAX_RETRIES&&visible()){
+    const delay=attempts===0?3000:8000;attempts++;phase='waiting';status.textContent=message+' Retrying automatically ('+attempts+'/'+MAX_RETRIES+')…';
+    retryTimer=setTimeout(()=>{retryTimer=null;if(visible())start();else{phase='failed';status.textContent='Security check paused. Select Retry verification to continue.'}},delay);
+  }else{phase='failed';status.textContent=message+' Select Retry verification or contact us directly.'}
+};
+const start=async()=>{
+  if(!visible()||phase==='loading'||phase==='verifying'||phase==='verified')return;
+  discard();const gen=generation;phase='loading';retry.hidden=true;status.textContent='Loading security check…';
+  try{
+    api=await loadTurnstile();if(gen!==generation)return;if(!visible()){phase='idle';status.textContent='Security check will start when you continue your enquiry.';return}
+    phase='verifying';challenge.hidden=false;status.textContent='Verifying your browser. Please complete the challenge if prompted.';
+    watchdog=setTimeout(()=>fail('Security check is taking too long.',gen),45000);
+    const id=api.render(challenge,{sitekey:'0x4AAAAAAG1nduUx4XOteVEB',action:'website_enquiry',size:'flexible',theme:'light',appearance:'always','response-field':false,retry:'never','refresh-expired':'manual','refresh-timeout':'manual',
+      callback:token=>{if(gen!==generation)return;clearTimers();tokenField.value=token;phase='verified';attempts=0;status.textContent='Security check complete. You can submit your enquiry.';retry.hidden=true;fallback.hidden=true;if(note)note.textContent=''},
+      'expired-callback':()=>fail('Security check expired.',gen),
+      'timeout-callback':()=>fail('Security check timed out.',gen),
+      'error-callback':code=>{fail('Security check unavailable (code '+String(code)+').',gen);return true}
+    });
+    if(gen===generation)widgetId=id;else try{api.remove(id)}catch{}
+  }catch(err){if(gen===generation){console.warn('Turnstile verification',err);fail('Security check could not load.',gen)}}
+};
+const begin=()=>{if(phase==='idle')start()};
+form.addEventListener('focusin',e=>{if(e.target.matches('input:not([type=hidden]),select,textarea')&&!trap.contains(e.target))begin()});
+form.addEventListener('input',e=>{if(!trap.contains(e.target))begin()});form.addEventListener('change',begin);
+retry.addEventListener('click',()=>{discard();attempts=0;phase='idle';start()});
+if(drawerForm){new MutationObserver(()=>{if(!visible()&&phase!=='idle'){discard();attempts=0;phase='idle';retry.hidden=true;fallback.hidden=true;status.textContent='Security check will start when you continue your enquiry.'}}).observe(drawerForm,{attributes:true,attributeFilter:['class']})}
+window.addEventListener('pageshow',e=>{if(e.persisted&&phase!=='idle'){discard();attempts=0;phase='idle';retry.hidden=true;status.textContent='Security check will restart when you continue your enquiry.'}});
+form.addEventListener('reset',()=>{discard();attempts=0;phase='idle';retry.hidden=true;fallback.hidden=true;status.textContent='Security check will start when you begin filling in your enquiry.'});
 const privacy=$('.form-note',form);if(privacy){privacy.textContent='By submitting, you agree that Prime Reach Exporters may store your enquiry details and contact you regarding your requirements. See our ';const link=document.createElement('a');link.href='privacy.html';link.textContent='Privacy Policy';privacy.append(link,'. WhatsApp and email remain optional contact methods.');}
-form.addEventListener('submit',e=>{if(!valid()){e.preventDefault();return}if(submit.disabled){e.preventDefault();return}if(!tokenField.value){e.preventDefault();if(note)note.textContent='Please complete the security check before submitting.';return}submit.disabled=true;submit.textContent='Submitting…';if(note)note.textContent='Submitting your enquiry. Please wait for the confirmation page.';window.dataLayer=window.dataLayer||[];window.dataLayer.push({event:'enquiry_submit_attempt',form_location:form.closest('.quote-drawer')?'quote_drawer':'contact_page'});});
+form.addEventListener('submit',e=>{if(!valid()){e.preventDefault();return}if(submit.disabled){e.preventDefault();return}if(!tokenField.value){e.preventDefault();begin();if(note)note.textContent='Please complete the security check before submitting, or use the contact alternatives.';security.scrollIntoView({block:'nearest',behavior:reduce?'instant':'smooth'});return}submit.disabled=true;submit.textContent='Submitting…';if(note)note.textContent='Submitting your enquiry. Please wait for the confirmation page.';window.dataLayer=window.dataLayer||[];window.dataLayer.push({event:'enquiry_submit_attempt',form_location:form.closest('.quote-drawer')?'quote_drawer':'contact_page'});});
 window.addEventListener('pageshow',()=>{submit.disabled=false;submit.textContent='Submit Enquiry →';if(note)note.textContent='';});
 
 $('[data-action="whatsapp"]',form)?.addEventListener('click',()=>{if(!valid())return;window.open('https://wa.me/919694681337?text='+encodeURIComponent(createMessage(form)),'_blank','noopener,noreferrer');if(note)note.textContent='WhatsApp opened with your enquiry. Press Send there to complete it.'});
