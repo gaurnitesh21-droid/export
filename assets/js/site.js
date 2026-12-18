@@ -88,17 +88,16 @@ const setupInternationalFields=(form,grid)=>{
 };
 
 // Load the challenge only after a visitor interacts with an enquiry form.
-let turnstileLoad=null,turnstileLoadId=0;
+let turnstileLoad=null;
 const loadTurnstile=()=>{
   if(window.turnstile&&typeof window.turnstile.render==='function')return Promise.resolve(window.turnstile);
   if(turnstileLoad)return turnstileLoad;
   turnstileLoad=new Promise((resolve,reject)=>{
-    const callback='preTurnstileReady'+(++turnstileLoadId),script=document.createElement('script');
-    let settled=false;
-    const finish=(error)=>{if(settled)return;settled=true;clearTimeout(timer);delete window[callback];script.onerror=null;if(error){script.remove();reject(error)}else resolve(window.turnstile)};
+    const script=document.createElement('script');let settled=false;
+    const finish=err=>{if(settled)return;settled=true;clearTimeout(timer);if(err){script.remove();reject(err)}else resolve(window.turnstile)};
     const timer=setTimeout(()=>finish(new Error('Turnstile loading timed out')),30000);
-    window[callback]=()=>finish(window.turnstile&&typeof window.turnstile.render==='function'?null:new Error('Turnstile API unavailable'));
-    script.src='https://challenges.cloudflare.com/turnstile/v0/api.js?onload='+callback+'&render=explicit';script.async=true;
+    script.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';script.async=true;
+    script.onload=()=>{if(window.turnstile&&typeof window.turnstile.ready==='function')window.turnstile.ready(()=>finish(null));else if(window.turnstile&&typeof window.turnstile.render==='function')finish(null);else finish(new Error('Turnstile API unavailable'))};
     script.onerror=()=>finish(new Error('Turnstile script blocked or unavailable'));document.head.append(script);
   }).catch(err=>{turnstileLoad=null;throw err});
   return turnstileLoad;
@@ -135,7 +134,7 @@ const start=async()=>{
     phase='verifying';challenge.hidden=false;status.textContent='Verifying your browser. Please complete the challenge if prompted.';
     // Do not destroy an active challenge on a slow connection. Allow late success.
     watchdog=setTimeout(()=>{if(gen===generation&&phase==='verifying'){fallback.hidden=false;status.textContent='Security check is taking longer than expected. You may continue waiting or contact us directly.'}},45000);
-    const id=api.render(challenge,{sitekey:'0x4AAAAAAG1nduUx4XOteVEB',action:'website_enquiry',size:'flexible',theme:'light',appearance:'always','response-field':false,retry:'never','refresh-expired':'auto','refresh-timeout':'manual',
+    const id=api.render(challenge,{sitekey:'0x4AAAAAAG1nduUx4XOteVEB',action:'website_enquiry',size:'normal',theme:'light',appearance:'always','response-field':false,retry:'never','refresh-expired':'auto','refresh-timeout':'manual',
       callback:token=>{if(gen!==generation)return;clearTimers();tokenField.value=token;phase='verified';status.textContent='Security check complete. You can submit your enquiry.';fallback.hidden=true;if(note)note.textContent=''},
       'expired-callback':()=>{if(gen!==generation)return;tokenField.value='';phase='verifying';status.textContent='Security check expired. Refreshing verification…';},
       'timeout-callback':()=>fail('Security check timed out.',gen),
