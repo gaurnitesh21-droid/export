@@ -12,12 +12,14 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeDrawer();setMo
 const createMessage=form=>{const d=new FormData(form),v=k=>(d.get(k)||'').toString().trim();return ['Hello Prime Reach Exporters,','I would like to discuss joint venture manufacturing and request an export quotation.','',`Name: ${v('name')||'Not specified'}`,`Company: ${v('company')||'Not specified'}`,`Email: ${v('email')||'Not specified'}`,`Phone / WhatsApp: ${v('phone')||'Not specified'}`,`Country: ${v('country')||'Not specified'}`,`Product: ${v('product')||'Not specified'}`,`Quantity: ${v('quantity')||'To discuss'}`,`Destination port: ${v('port')||'To discuss'}`,`Requirements: ${v('message')||'Please share your details.'}`,'','Please advise available specifications, commercial terms and quotation.'].join('\n')};
 const enquiryForms=$$('form.enquiry-form');
 const turnstileReady=enquiryForms.length?new Promise((resolve,reject)=>{
-  if(window.turnstile){resolve(window.turnstile);return}
+  const ready=()=>{if(window.turnstile&&typeof window.turnstile.render==='function'){clearTimeout(timer);resolve(window.turnstile)}else{clearTimeout(timer);reject(new Error('Turnstile API unavailable'))}};
+  const timer=setTimeout(()=>reject(new Error('Turnstile loading timed out')),15000);
+  if(window.turnstile&&typeof window.turnstile.render==='function'){ready();return}
+  window.preTurnstileReady=ready;
   const script=document.createElement('script');
-  script.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
-  script.async=true;script.defer=true;
-  script.onload=()=>window.turnstile?window.turnstile.ready(()=>resolve(window.turnstile)):reject(new Error('Security check unavailable'));
-  script.onerror=()=>reject(new Error('Security check unavailable'));
+  script.src='https://challenges.cloudflare.com/turnstile/v0/api.js?onload=preTurnstileReady&render=explicit';
+  script.async=true;
+  script.onerror=()=>{clearTimeout(timer);reject(new Error('Turnstile script blocked or unavailable'))};
   document.head.append(script);
 }):Promise.resolve(null);
 enquiryForms.forEach(form=>{const note=$('.form-feedback',form),valid=()=>form.reportValidity();
@@ -32,12 +34,23 @@ const challenge=document.createElement('div');challenge.style.margin='12px 0';ch
 challenge.style.minHeight='65px';if(actions)actions.before(challenge);else form.insertBefore(challenge,submit);
 const tokenField=document.createElement('input');tokenField.type='hidden';tokenField.name='cf-turnstile-response';form.append(tokenField);
 let widgetId=null;
+const status=document.createElement('p');status.style.fontSize='13px';status.setAttribute('role','status');status.textContent='Loading security check…';challenge.before(status);
 const clearChallenge=()=>{tokenField.value='';};
+const showError=message=>{clearChallenge();status.textContent=message;};
+const drawerForm=form.closest('.quote-drawer');
 turnstileReady.then(ts=>{
-  const render=()=>{if(widgetId!==null)return;widgetId=ts.render(challenge,{sitekey:'0x4AAAAAAG1nduUx4XOteVEB',action:'website_enquiry',size:'flexible','response-field':false,callback:token=>{tokenField.value=token;if(note)note.textContent='';},'expired-callback':clearChallenge,'timeout-callback':clearChallenge,'error-callback':()=>{clearChallenge();if(note)note.textContent='Security check unavailable. Please retry or contact us by WhatsApp or email.';}});};
-  if('IntersectionObserver' in window){const observer=new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting)){observer.disconnect();render();}});observer.observe(challenge);challenge.style.minHeight='65px';}else render();
-}).catch(()=>{if(note)note.textContent='Security check could not load. Please reload or contact us by WhatsApp or email.';});
-window.addEventListener('pageshow',e=>{if(e.persisted&&widgetId!==null){clearChallenge();window.turnstile?.reset(widgetId);}});
+  const render=()=>{
+    if(widgetId!==null)return;
+    if(drawerForm&&!drawerForm.classList.contains('open'))return;
+    try{
+      widgetId=ts.render(challenge,{sitekey:'0x4AAAAAAG1nduUx4XOteVEB',action:'website_enquiry',size:'normal',theme:'light',appearance:'always','response-field':false,callback:token=>{tokenField.value=token;status.textContent='Security check complete.';if(note)note.textContent='';},'expired-callback':()=>{clearChallenge();status.textContent='Security check expired. Refreshing…';if(widgetId!==null)ts.reset(widgetId);},'timeout-callback':()=>showError('Security check timed out. Please reload the page.'),'error-callback':code=>{showError('Security check unavailable (code '+String(code)+'). Please reload or use WhatsApp or email.');}});
+      if(!tokenField.value)status.textContent='Complete the security check below.';
+    }catch(err){showError('Security widget could not render. Please reload or use WhatsApp or email.');console.error('Turnstile render error',err);}
+  };
+  if(drawerForm){const observer=new MutationObserver(render);observer.observe(drawerForm,{attributes:true,attributeFilter:['class']});}
+  render();
+}).catch(err=>{showError('Security check could not load. Please allow Cloudflare challenges and reload, or use WhatsApp or email.');console.error(err);});
+window.addEventListener('pageshow',e=>{if(e.persisted&&widgetId!==null){clearChallenge();status.textContent='Refreshing security check…';window.turnstile?.reset(widgetId);}});
 const privacy=$('.form-note',form);if(privacy){privacy.textContent='By submitting, you agree that Prime Reach Exporters may store your enquiry details and contact you regarding your requirements. See our ';const link=document.createElement('a');link.href='privacy.html';link.textContent='Privacy Policy';privacy.append(link,'. WhatsApp and email remain optional contact methods.');}
 form.addEventListener('submit',e=>{if(!valid()){e.preventDefault();return}if(submit.disabled){e.preventDefault();return}if(!tokenField.value){e.preventDefault();if(note)note.textContent='Please complete the security check before submitting.';return}submit.disabled=true;submit.textContent='Submitting…';if(note)note.textContent='Submitting your enquiry. Please wait for the confirmation page.';window.dataLayer=window.dataLayer||[];window.dataLayer.push({event:'enquiry_submit_attempt',form_location:form.closest('.quote-drawer')?'quote_drawer':'contact_page'});});
 window.addEventListener('pageshow',()=>{submit.disabled=false;submit.textContent='Submit Enquiry →';if(note)note.textContent='';});
